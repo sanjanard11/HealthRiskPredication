@@ -1,0 +1,4 @@
+model,accuracy,f1_macro,f1_std,highrisk_recall
+LogisticRegression,0.807,0.755,0.013,0.722
+RandomForest,0.876,0.856,0.018,0.873
+XGBoost,0.888,0.865,0.013,0.843

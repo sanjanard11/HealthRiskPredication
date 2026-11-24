@@ -52,6 +52,11 @@ MESSAGES = {
     2: "HIGH RISK: seek medical attention immediately.",
 }
 
+def rule_floor(hr, spo2, temp):
+    """Hard clinical limits. Returns 2 (High-Risk) if any is crossed, else 0."""
+    if hr < 50 or hr > 120 or spo2 < 90 or temp >= 38 or temp < 35:
+        return 2
+    return 0
 
 def predict(heart_rate, spo2, temperature, age=40):
     errors = validate(heart_rate, spo2, temperature, age)
@@ -63,6 +68,10 @@ def predict(heart_rate, spo2, temperature, age=40):
     X = pd.DataFrame([[heart_rate, spo2, temperature, age]], columns=b["features"])
     proba = b["model"].predict_proba(X)[0]
     cls = int(proba.argmax())
+    floor = rule_floor(heart_rate, spo2, temperature)
+    override = floor > cls
+    if override:
+        cls = floor
     return {
         "status": "ok",
         "risk_class": cls,
@@ -71,6 +80,7 @@ def predict(heart_rate, spo2, temperature, age=40):
         "probabilities": {n: float(p) for n, p in zip(NAMES, proba)},
         "reasons": explain(heart_rate, spo2, temperature),
         "message": MESSAGES[cls],
+        "safety_override": override,
     }
 
 

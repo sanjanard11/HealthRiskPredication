@@ -12,7 +12,8 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import (classification_report, confusion_matrix,
                              ConfusionMatrixDisplay, make_scorer,
-                             recall_score, f1_score)
+                             recall_score, precision_score, f1_score,
+                             accuracy_score)
 from xgboost import XGBClassifier
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,15 +43,43 @@ def load_and_clean():
     return df
 
 
+def high_risk_rule(X):
+    """Hard clinical limits. True where any limit is crossed."""
+    return ((X["heart_rate"] < 50) | (X["heart_rate"] > 120) |
+            (X["spo2"] < 90) | (X["temperature"] >= 38) |
+            (X["temperature"] < 35)).to_numpy()
+
+
 def threshold_baseline(X):
     """Plain clinical-threshold rules, to compare against the ML model."""
     hr, sp, tp = X["heart_rate"], X["spo2"], X["temperature"]
-    high = (hr < 50) | (hr > 120) | (sp < 90) | (tp >= 38) | (tp < 35)
-    caut = (hr < 60) | (hr > 100) | (sp < 95) | (tp > 37.2) | (tp < 36.1)
+    high = high_risk_rule(X)
+    caut = ((hr < 60) | (hr > 100) | (sp < 95) | (tp > 37.2) | (tp < 36.1)).to_numpy()
     return np.where(high, 2, np.where(caut, 1, 0))
 
 
+def summary_row(name, y_true, y_pred):
+    return {
+        "system": name,
+        "accuracy": accuracy_score(y_true, y_pred),
+        "macro_f1": f1_score(y_true, y_pred, average="macro"),
+        "highrisk_recall": recall_score(y_true, y_pred, labels=[2], average="macro"),
+        "highrisk_precision": precision_score(
+            y_true, y_pred, labels=[2], average="macro", zero_division=0),
+    }
+
+
+def save_confusion(cm, title, filename):
+    ConfusionMatrixDisplay(cm, display_labels=NAMES).plot(cmap="Blues")
+    plt.title(title)
+    plt.savefig(ROOT / "reports" / "figures" / filename, dpi=150, bbox_inches="tight")
+    plt.close()
+
+
 def main():
+    (ROOT / "reports" / "figures").mkdir(parents=True, exist_ok=True)
+    (ROOT / "models").mkdir(exist_ok=True)
+
     df = load_and_clean()
     X, y = df[FEATURES], df["risk_label"]
     X_tr, X_te, y_tr, y_te = train_test_split(
@@ -98,23 +127,31 @@ def main():
     best = models[best_name].fit(X_tr, y_tr)
     pred = best.predict(X_te)
 
-    print("\n=== Final test-set evaluation ===")
+    print("\n=== Final test-set evaluation: ML model alone ===")
     print(classification_report(y_te, pred, target_names=NAMES, digits=3))
     cm = confusion_matrix(y_te, pred)
     print("Confusion matrix:\n", cm)
+    save_confusion(cm, f"Confusion matrix: {best_name} (ML alone)", "confusion_matrix.png")
 
-    ConfusionMatrixDisplay(cm, display_labels=NAMES).plot(cmap="Blues")
-    plt.title(f"Confusion matrix: {best_name}")
-    plt.savefig(ROOT / "reports" / "figures" / "confusion_matrix.png",
-                dpi=150, bbox_inches="tight")
-    plt.close()
-
+    # hybrid = ML prediction, raised to High-Risk whenever a hard clinical limit is crossed
     base = threshold_baseline(X_te)
-    print("\n=== Threshold-rule baseline vs ML (test set) ===")
-    print(f"Baseline: macro-F1 {f1_score(y_te, base, average='macro'):.3f}, "
-          f"High-Risk recall {recall_score(y_te, base, labels=[2], average='macro'):.3f}")
-    print(f"ML model: macro-F1 {f1_score(y_te, pred, average='macro'):.3f}, "
-          f"High-Risk recall {recall_score(y_te, pred, labels=[2], average='macro'):.3f}")
+    hybrid = np.maximum(pred, np.where(high_risk_rule(X_te), 2, 0))
+
+    print("\n=== Final test-set evaluation: hybrid system (ML + safety rule) ===")
+    print(classification_report(y_te, hybrid, target_names=NAMES, digits=3))
+    cm_h = confusion_matrix(y_te, hybrid)
+    print("Confusion matrix:\n", cm_h)
+    save_confusion(cm_h, "Confusion matrix: hybrid (ML + safety rule)",
+                   "confusion_matrix_hybrid.png")
+
+    comp = pd.DataFrame([
+        summary_row("Threshold rules only", y_te, base),
+        summary_row(f"ML only ({best_name})", y_te, pred),
+        summary_row("Hybrid (ML + safety rule)", y_te, hybrid),
+    ]).round(3)
+    print("\n=== Comparison on the test set ===")
+    print(comp.to_string(index=False))
+    comp.to_csv(ROOT / "reports" / "system_comparison.csv", index=False)
 
     clf = best[-1] if hasattr(best, "steps") else best
     imp = getattr(clf, "feature_importances_", None)

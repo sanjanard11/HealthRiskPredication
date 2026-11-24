@@ -21,14 +21,20 @@ def make_class(c, n):
 
     if c == 0:
         hr, sp, tp = normal_hr(n), normal_sp(n), normal_tp(n)
+
     elif c == 1:
-        hr = draw(n, 0.65, normal_hr, lambda k: rng.normal(104, 12, k))
+        def abn_hr_caution(k):
+            high = rng.random(k) < 0.7
+            low = np.clip(rng.normal(55, 2.5, k), 50, 59)   # mild bradycardia
+            return np.where(high, rng.normal(104, 12, k), low)
+        hr = draw(n, 0.65, normal_hr, abn_hr_caution)
         sp = draw(n, 0.65, normal_sp, lambda k: rng.normal(93.2, 1.5, k))
         tp = draw(n, 0.65, normal_tp, lambda k: rng.normal(37.6, 0.35, k))
+
     else:
         def abn_hr(k):
-            tachy = rng.random(k) < 0.7
-            return np.where(tachy, rng.normal(132, 14, k), rng.normal(44, 6, k))
+            tachy = rng.random(k) < 0.6
+            return np.where(tachy, rng.normal(132, 14, k), rng.normal(43, 4, k))
         hr = draw(n, 0.75, normal_hr, abn_hr)
         sp = draw(n, 0.75, normal_sp, lambda k: rng.normal(87, 4, k))
         tp = draw(n, 0.75, normal_tp, lambda k: rng.normal(38.5, 0.8, k))

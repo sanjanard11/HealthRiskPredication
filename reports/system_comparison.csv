@@ -1,0 +1,4 @@
+system,accuracy,macro_f1,highrisk_recall,highrisk_precision
+Threshold rules only,0.85,0.826,0.901,0.781
+ML only (RandomForest),0.893,0.868,0.835,0.884
+Hybrid (ML + safety rule),0.88,0.846,0.901,0.774
